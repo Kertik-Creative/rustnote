@@ -2250,14 +2250,25 @@ impl RustNoteApp {
                                 };
                                 match transfer::import_path(&p, name_opt) {
                                     Ok((nb, report)) => {
-                                        self.workspace.notebooks.push(nb);
-                                        self.selected_nb = self.workspace.notebooks.len() - 1;
-                                        self.selected_sec = 0;
-                                        self.selected_page = 0;
-                                        self.dirty = true;
-                                        self.set_status(report.summary());
-                                        self.transfer_report = Some(report);
-                                        self.transfer_error = None;
+                                        if report.pages_imported == 0 || nb.sections.is_empty() {
+                                            let detail = if report.warnings.is_empty() {
+                                                "No supported notes were found to import.".to_string()
+                                            } else {
+                                                report.warnings.join("\n")
+                                            };
+                                            self.transfer_error = Some(detail);
+                                            self.transfer_report = Some(report);
+                                        } else {
+                                            self.workspace.notebooks.push(nb);
+                                            self.workspace.ensure_non_empty();
+                                            self.selected_nb = self.workspace.notebooks.len() - 1;
+                                            self.selected_sec = 0;
+                                            self.selected_page = 0;
+                                            self.dirty = true;
+                                            self.set_status(report.summary());
+                                            self.transfer_report = Some(report);
+                                            self.transfer_error = None;
+                                        }
                                     }
                                     Err(e) => {
                                         self.transfer_error = Some(e.to_string());
@@ -2302,13 +2313,24 @@ impl RustNoteApp {
                             if let Some(nb_meta) = chosen {
                                 match transfer::graph_import_notebook(&self.graph_token, &nb_meta) {
                                     Ok((nb, report)) => {
-                                        self.workspace.notebooks.push(nb);
-                                        self.selected_nb = self.workspace.notebooks.len() - 1;
-                                        self.selected_sec = 0;
-                                        self.selected_page = 0;
-                                        self.dirty = true;
-                                        self.transfer_report = Some(report);
-                                        self.transfer_error = None;
+                                        if report.pages_imported == 0 || nb.sections.is_empty() {
+                                            let detail = if report.warnings.is_empty() {
+                                                "No pages were returned for this notebook.".to_string()
+                                            } else {
+                                                report.warnings.join("\n")
+                                            };
+                                            self.transfer_error = Some(detail);
+                                            self.transfer_report = Some(report);
+                                        } else {
+                                            self.workspace.notebooks.push(nb);
+                                            self.workspace.ensure_non_empty();
+                                            self.selected_nb = self.workspace.notebooks.len() - 1;
+                                            self.selected_sec = 0;
+                                            self.selected_page = 0;
+                                            self.dirty = true;
+                                            self.transfer_report = Some(report);
+                                            self.transfer_error = None;
+                                        }
                                     }
                                     Err(e) => {
                                         self.transfer_error = Some(e);
@@ -2410,6 +2432,7 @@ impl eframe::App for RustNoteApp {
             }
         }
 
+        self.clamp_indices();
         self.render_header(ctx);
         self.render_touchbar_strip(ctx);
         self.render_sections_rail(ctx);
@@ -2535,7 +2558,7 @@ fn draw_ink_stroke(painter: &egui::Painter, origin: Pos2, stroke: &InkStroke) {
 
 pub fn parse_hex_color(hex: &str) -> Color32 {
     let clean = hex.trim().trim_start_matches('#');
-    if clean.len() == 6 {
+    if clean.len() == 6 && clean.is_ascii() {
         if let (Ok(r), Ok(g), Ok(b)) = (
             u8::from_str_radix(&clean[0..2], 16),
             u8::from_str_radix(&clean[2..4], 16),

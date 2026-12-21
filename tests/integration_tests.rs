@@ -96,3 +96,47 @@ fn test_demo_sample_and_touchbar_ids() {
     }
     assert!(TouchBarAction::from_id(999).is_none());
 }
+
+#[test]
+fn test_utf8_case_folding_html_and_mht_no_panic() {
+    // 'İ' (U+0130, 2 bytes) lowercases to 'i' + combining dot (3 bytes),
+    // which previously panicked when slicing the original string with lowercase byte indices.
+    let html = "<HTML><HEAD><TITLE>İstanbul Kelvin Notes</TITLE><STYLE>body{}</STYLE></HEAD><BODY><P>İstatistik &amp; Kelvin</P><UL><LI>☐ İtem 1</LI></UL></BODY></HTML>";
+    let page = transfer::parse_onenote_html(html, "Fallback", "utf8.html", "OneNote HTML");
+    assert!(page.title.contains("İstanbul"));
+    assert!(page.blocks.iter().any(|b| matches!(&b.kind, BlockKind::Text { text, .. } if text.contains("İstatistik"))));
+
+    let mht = "MIME-Version: 1.0\r\n\r\nİstanbul prefix <HTML><HEAD><TITLE>MHT İ</TITLE></HEAD><BODY><P>Kelvin=20test</P></BODY></HTML>";
+    let extracted = transfer::extract_html_from_mht(mht);
+    assert!(extracted.contains("Kelvin test"));
+}
+
+#[test]
+fn test_empty_folder_and_bad_onepkg_do_not_panic() {
+    let dir = temp_dir("empty_unsupported");
+    fs::write(dir.join("notes.pdf"), b"%PDF-1.4 fake").unwrap();
+    let (nb, report) = transfer::import_path(&dir, None).unwrap();
+    assert_eq!(report.pages_imported, 0);
+    assert!(nb.sections.is_empty());
+    assert!(!report.warnings.is_empty());
+
+    let onepkg = dir.join("backup.onepkg");
+    fs::write(&onepkg, b"MSCF\x00\x00\x00\x00not a zip").unwrap();
+    let err = transfer::import_path(&onepkg, None).unwrap_err();
+    assert!(err.to_string().contains(".onepkg"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_corrupt_one_and_docx_return_warnings() {
+    let dir = temp_dir("corrupt_files");
+    let bad_one = dir.join("empty.one");
+    fs::write(&bad_one, b"").unwrap();
+    let bad_docx = dir.join("bad.docx");
+    fs::write(&bad_docx, b"not a zip archive").unwrap();
+    let (_, report) = transfer::import_path(&dir, None).unwrap();
+    assert_eq!(report.pages_imported, 0);
+    assert!(report.warnings.len() >= 2);
+    let _ = fs::remove_dir_all(&dir);
+}

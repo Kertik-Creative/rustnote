@@ -70,9 +70,17 @@ pub fn import_path(path: &Path, notebook_name_override: Option<&str>) -> io::Res
     let mut sections_map: BTreeMap<String, Vec<Page>> = BTreeMap::new();
 
     if path.is_dir() {
-        collect_dir(path, path, &mut sections_map, &mut report)?;
+        collect_dir(path, path, 0, &mut sections_map, &mut report)?;
     } else if is_ext(path, &["zip"]) {
         import_zip(path, &mut sections_map, &mut report)?;
+    } else if is_ext(path, &["onepkg"]) {
+        // .onepkg archives can be ZIP-compatible in some exports; try reading as zip first, else explain clearly.
+        if let Err(_) = import_zip(path, &mut sections_map, &mut report) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "This .onepkg file uses Microsoft's proprietary cabinet format. Open it in OneNote and export pages/sections as HTML, MHT, DOCX, or individual .one files.",
+            ));
+        }
     } else {
         let section_name = path
             .parent()
@@ -128,9 +136,14 @@ pub fn import_path(path: &Path, notebook_name_override: Option<&str>) -> io::Res
 fn collect_dir(
     root: &Path,
     dir: &Path,
+    depth: usize,
     sections_map: &mut BTreeMap<String, Vec<Page>>,
     report: &mut TransferReport,
 ) -> io::Result<()> {
+    if depth > 32 {
+        report.warnings.push(format!("Skipped deeply nested folder: {}", dir.display()));
+        return Ok(());
+    }
     let mut entries: Vec<_> = fs::read_dir(dir)?.filter_map(|e| e.ok()).collect();
     entries.sort_by_key(|e| e.file_name());
 
@@ -140,8 +153,14 @@ fn collect_dir(
         if name.starts_with('.') || name == "__MACOSX" {
             continue;
         }
+        // Skip symlinks to prevent directory cycles.
+        if let Ok(meta) = fs::symlink_metadata(&p) {
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+        }
         if p.is_dir() {
-            collect_dir(root, &p, sections_map, report)?;
+            collect_dir(root, &p, depth + 1, sections_map, report)?;
         } else if is_ext(&p, &["zip"]) {
             if let Err(e) = import_zip(&p, sections_map, report) {
                 report.warnings.push(format!("Failed reading zip {}: {e}", p.display()));
@@ -173,7 +192,7 @@ fn import_zip(
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
 
     for i in 0..archive.len() {
-        let mut entry = archive
+        let entry = archive
             .by_index(i)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
         if entry.is_dir() {
@@ -184,7 +203,16 @@ fn import_zip(
             continue;
         }
         let mut bytes = Vec::new();
-        entry.read_to_end(&mut bytes)?;
+        const MAX_ZIP_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
+        if entry.size() > MAX_ZIP_ENTRY_BYTES {
+            report.warnings.push(format!("Skipped oversized zip entry (>64 MB): {name}"));
+            continue;
+        }
+        entry.take(MAX_ZIP_ENTRY_BYTES + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_ZIP_ENTRY_BYTES {
+            report.warnings.push(format!("Skipped oversized zip entry (>64 MB): {name}"));
+            continue;
+        }
 
         let virtual_path = Path::new(&name);
         let section_name = virtual_path
@@ -357,16 +385,15 @@ GET /v1.0/me/onenote/pages/{id}/content</pre>
 // ---------------------------------------------------------------------------
 
 pub fn extract_html_from_mht(mht: &str) -> String {
-    let lower = mht.to_lowercase();
-    let start = if let Some(idx) = lower.find("<html") {
+    let start = if let Some(idx) = find_case_insensitive(mht, "<html") {
         idx
-    } else if let Some(idx) = lower.find("<!doctype html") {
+    } else if let Some(idx) = find_case_insensitive(mht, "<!doctype html") {
         idx
     } else {
         return mht.to_string();
     };
     let slice = &mht[start..];
-    let slice = if let Some(end_idx) = slice.to_lowercase().find("</html>") {
+    let slice = if let Some(end_idx) = find_case_insensitive(slice, "</html>") {
         &slice[..end_idx + 7]
     } else {
         slice
@@ -1083,23 +1110,39 @@ pub fn graph_import_notebook(
 }
 
 // ---------------------------------------------------------------------------
-// Minimal HTML helpers
+// Minimal HTML helpers (ASCII case-insensitive byte matching — UTF-8 safe!)
 // ---------------------------------------------------------------------------
 
-fn find_case_insensitive(haystack: &str, needle_lower: &str) -> Option<usize> {
-    haystack.to_lowercase().find(needle_lower)
+fn find_case_insensitive(haystack: &str, needle_lower_ascii: &str) -> Option<usize> {
+    let h = haystack.as_bytes();
+    let n = needle_lower_ascii.as_bytes();
+    if n.is_empty() {
+        return Some(0);
+    }
+    if n.len() > h.len() {
+        return None;
+    }
+    for i in 0..=(h.len() - n.len()) {
+        if h[i..i + n.len()]
+            .iter()
+            .zip(n.iter())
+            .all(|(a, b)| a.to_ascii_lowercase() == *b)
+        {
+            return Some(i);
+        }
+    }
+    None
 }
 
 fn strip_tag_block(html: &str, tag: &str) -> String {
-    let open = format!("<{tag}");
-    let close = format!("</{tag}>");
+    let open = format!("<{}", tag.to_ascii_lowercase());
+    let close = format!("</{}>", tag.to_ascii_lowercase());
     let mut out = html.to_string();
     loop {
-        let lower = out.to_lowercase();
-        let Some(start) = lower.find(&open) else {
+        let Some(start) = find_case_insensitive(&out, &open) else {
             break;
         };
-        if let Some(end_rel) = lower[start..].find(&close) {
+        if let Some(end_rel) = find_case_insensitive(&out[start..], &close) {
             out.replace_range(start..start + end_rel + close.len(), "");
         } else {
             break;
@@ -1113,13 +1156,12 @@ fn extract_tag_inner(html: &str, tag: &str) -> Option<String> {
 }
 
 fn extract_all_tag_inner(html: &str, tag: &str) -> Vec<String> {
-    let open = format!("<{tag}");
-    let close = format!("</{tag}>");
+    let open = format!("<{}", tag.to_ascii_lowercase());
+    let close = format!("</{}>", tag.to_ascii_lowercase());
     let mut out = Vec::new();
     let mut cursor = html;
     while !cursor.is_empty() {
-        let lower = cursor.to_lowercase();
-        let Some(start) = lower.find(&open) else {
+        let Some(start) = find_case_insensitive(cursor, &open) else {
             break;
         };
         let after_open = &cursor[start + open.len()..];
@@ -1134,7 +1176,7 @@ fn extract_all_tag_inner(html: &str, tag: &str) -> Vec<String> {
             break;
         };
         let inner_start = &after_open[gt + 1..];
-        if let Some(end_rel) = inner_start.to_lowercase().find(&close) {
+        if let Some(end_rel) = find_case_insensitive(inner_start, &close) {
             out.push(inner_start[..end_rel].to_string());
             cursor = &inner_start[end_rel + close.len()..];
         } else {

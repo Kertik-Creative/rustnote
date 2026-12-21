@@ -54,7 +54,7 @@ impl Workspace {
                     360.0,
                     vec![
                         TodoItem::new("Try the Touch Bar tools (+ Page, Text, H1, Todo, Ink)", false),
-                        TodoItem::new("Click 'Transfer' (⌘I) to import OneNote notes", false),
+                        TodoItem::new("Click 'OneNote Transfer' (Cmd+I) to import OneNote notes", false),
                         TodoItem::new("Drag any note block anywhere on this canvas", false),
                         TodoItem::new("Switch to Ink or Highlighter mode to sketch", false),
                     ],
@@ -63,7 +63,7 @@ impl Workspace {
                     425.0,
                     205.0,
                     290.0,
-                    "Shortcuts:\n• ⌘N  New Page\n• ⌘⇧N New Section\n• ⌘F  Search\n• ⌘I  OneNote Transfer\n• ⌘D  Toggle Ink\n• ⌘S  Save Now",
+                    "Shortcuts:\n- Cmd+N        New Page\n- Cmd+Shift+N  New Section\n- Cmd+F        Search\n- Cmd+I        OneNote Transfer\n- Cmd+D        Toggle Ink\n- Cmd+S        Save Now",
                     TextStyle::Code,
                 ),
             ],
@@ -280,34 +280,48 @@ impl Page {
     }
 
     pub fn snippet(&self) -> String {
+        fn truncate_words(s: &str, max_chars: usize) -> String {
+            let clean: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+            if clean.chars().count() <= max_chars {
+                return clean;
+            }
+            let prefix: String = clean.chars().take(max_chars).collect();
+            if let Some(last_space) = prefix.rfind(' ') {
+                if last_space > max_chars / 2 {
+                    return format!("{}...", prefix[..last_space].trim_end());
+                }
+            }
+            format!("{}...", prefix.trim_end())
+        }
+
         for block in &self.blocks {
             match &block.kind {
                 BlockKind::Text { text, .. } => {
                     let trimmed = text.trim();
                     if !trimmed.is_empty() && trimmed != self.title {
-                        return trimmed.chars().take(72).collect();
+                        return truncate_words(trimmed, 68);
                     }
                 }
                 BlockKind::Todo { items } => {
                     if let Some(first) = items.first() {
-                        let mark = if first.done { "☑" } else { "☐" };
-                        return format!("{mark} {}", first.text.trim());
+                        let mark = if first.done { "[x]" } else { "[ ]" };
+                        return truncate_words(&format!("{mark} {}", first.text.trim()), 68);
                     }
                 }
                 BlockKind::BulletList { items } => {
                     if let Some(first) = items.first() {
-                        return format!("• {}", first.trim());
+                        return truncate_words(&format!("- {}", first.trim()), 68);
                     }
                 }
                 BlockKind::Callout { text, .. } => {
                     let trimmed = text.trim();
                     if !trimmed.is_empty() {
-                        return trimmed.chars().take(72).collect();
+                        return truncate_words(trimmed, 68);
                     }
                 }
                 BlockKind::Table { headers, .. } => {
                     if !headers.is_empty() {
-                        return format!("Table: {}", headers.join(" | "));
+                        return truncate_words(&format!("Table: {}", headers.join(" | ")), 68);
                     }
                 }
             }

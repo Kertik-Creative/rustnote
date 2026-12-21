@@ -16,13 +16,22 @@ fn parse_smoke_exit_ms() -> Option<u64> {
     None
 }
 
+fn load_app_icon() -> Option<egui::IconData> {
+    const PNG_BYTES: &[u8] = include_bytes!("../assets/rustnote.png");
+    eframe::icon_data::from_png_bytes(PNG_BYTES).ok()
+}
+
 fn main() -> eframe::Result<()> {
     let smoke_exit_ms = parse_smoke_exit_ms();
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("RustNote")
+        .with_inner_size([1240.0, 790.0])
+        .with_min_inner_size([960.0, 560.0]);
+    if let Some(icon) = load_app_icon() {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("RustNote")
-            .with_inner_size([1240.0, 790.0])
-            .with_min_inner_size([960.0, 560.0]),
+        viewport,
         ..Default::default()
     };
 
@@ -31,4 +40,16 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| Ok(Box::new(RustNoteApp::new(cc, smoke_exit_ms)))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::load_app_icon;
+
+    #[test]
+    fn embedded_app_icon_decodes() {
+        let icon = load_app_icon().expect("assets/rustnote.png must decode as valid IconData");
+        assert!(icon.width > 0 && icon.height > 0);
+        assert_eq!(icon.rgba.len(), (icon.width * icon.height * 4) as usize);
+    }
 }

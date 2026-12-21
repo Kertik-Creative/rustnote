@@ -19,7 +19,16 @@ pub fn default_data_dir() -> PathBuf {
                 .join("Application Support")
                 .join("RustNote");
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        {
+            if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
+                if !xdg.trim().is_empty() {
+                    return PathBuf::from(xdg).join("rustnote");
+                }
+            }
+            return PathBuf::from(home).join(".local").join("share").join("rustnote");
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
             return PathBuf::from(home).join(".rustnote");
         }

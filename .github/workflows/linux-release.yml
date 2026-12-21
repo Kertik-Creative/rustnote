@@ -1,0 +1,45 @@
+name: Linux Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'rustnote-linux-*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux GUI dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev \
+            libwayland-dev libgl1-mesa-dev libgtk-3-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Run tests
+        run: cargo test --locked || cargo test
+
+      - name: Package Linux artifacts
+        run: |
+          chmod +x linux/package_linux.sh
+          ./linux/package_linux.sh
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="rustnote-linux-feat-v0.1.0"
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "RustNote v0.1.0 (Linux)" \
+              --notes "Native Linux x86_64 build of **RustNote v0.1.0** (eframe/egui, X11 + Wayland).\n\n### Assets\n- \`rustnote-linux-setup.sh\` — Self-extracting installer (\`--silent --launch\`, \`--uninstall --silent\`)\n- \`rustnote-linux-x86_64.tar.gz\` — Portable tarball with binaries, icon, and \`.desktop\` file"
+          gh release upload "$TAG" --clobber \
+            build/linux/rustnote-linux-x86_64.tar.gz \
+            build/linux/rustnote-linux-setup.sh

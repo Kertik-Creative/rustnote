@@ -37,7 +37,7 @@ pkgbuild \
     --root "${STAGE_ROOT}" \
     --component-plist "${COMPONENT_PLIST}" \
     --identifier "com.macostools.RustNote.pkg" \
-    --version "0.1.0" \
+    --version "0.1.1" \
     --install-location "/Applications" \
     "${COMPONENT_PKG}"
 

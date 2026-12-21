@@ -1,6 +1,6 @@
 [package]
 name = "rustnote"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 description = "OneNote-style note-taking app in Rust with built-in OneNote transfer tool and macOS Touch Bar support"
 authors = ["KertikAntigravity"]

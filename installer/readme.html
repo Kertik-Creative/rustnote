@@ -2,7 +2,8 @@
 <html>
 <head><meta charset="utf-8"><style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:13px;line-height:1.5;color:#222;padding:12px;}h2{color:#7719AA;}</style></head>
 <body>
-<h2>Release Notes — v0.1.2</h2>
+<h2>Release Notes — v0.1.3</h2>
+<p>Adds a built-in panic crash reporter saving redacted JSON reports to <code>~/Library/Application Support/KertikCrashReports/</code> (with startup dialog to view, copy, or report on GitHub).</p>
 <p>Fixes OneNote import crashes caused by empty-section indexing and UTF-8 case-folding slice panics, adds zip entry size limits and symlink-cycle guards, and handles proprietary <code>.onepkg</code> files cleanly with an explanatory error.</p>
 <p>Fixes missing-glyph boxes, replaces the default <code>eframe</code> <code>e</code> Dock/window icon with the native RustNote icon, and overhauls the UI with vector icons, Light/Dark modes, custom Notebook selector, word-boundary snippet truncation, hover-only block chrome, right-edge block resizing, inline tags, and an Ink Eraser tool.</p>
 <p>Notes are saved locally at <code>~/Library/Application Support/RustNote/workspace.rustnote.json</code> using atomic writes.</p>

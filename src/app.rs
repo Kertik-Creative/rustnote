@@ -4,6 +4,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Id, Layout, Pos2, Rect, RichText,
     ScrollArea, Sense, Stroke, StrokeKind, Vec2,
 };
+use rustnote::crash_report::{self, CrashReport};
 use rustnote::model::{
     BlockKind, InkStroke, NoteBlock, Notebook, Page, PageBackground, Section, TextStyle,
     TodoItem, Workspace, SECTION_COLORS,
@@ -81,6 +82,7 @@ pub struct RustNoteApp {
     status_message: String,
     status_until: Option<Instant>,
 
+    pending_crash: Option<(PathBuf, CrashReport)>,
     smoke_exit_at: Option<Instant>,
 }
 
@@ -96,6 +98,11 @@ impl RustNoteApp {
         touchbar::set_active_tool(TouchBarAction::ToolText);
 
         let smoke_exit_at = smoke_exit_ms.map(|ms| Instant::now() + Duration::from_millis(ms));
+        let pending_crash = if smoke_exit_ms.is_none() {
+            crash_report::latest_unreviewed_report("rustnote")
+        } else {
+            None
+        };
 
         Self {
             data_dir,
@@ -139,6 +146,7 @@ impl RustNoteApp {
                 "Saved".to_string()
             },
             status_until: Some(Instant::now() + Duration::from_secs(4)),
+            pending_crash,
             smoke_exit_at,
         }
     }
@@ -2399,6 +2407,77 @@ impl RustNoteApp {
                     }
                 });
             self.transfer_open = open;
+        }
+
+        if let Some((ref crash_path, ref report)) = self.pending_crash.clone() {
+            let mut dismiss = false;
+            egui::Window::new("Crash Report Detected")
+                .collapsible(false)
+                .resizable(true)
+                .default_width(520.0)
+                .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "RustNote v{} crashed during a previous session ({}).",
+                            report.version, report.timestamp
+                        ))
+                        .strong()
+                        .color(t.danger),
+                    );
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(format!("{} ({})", report.message, report.location))
+                            .size(12.0)
+                            .color(t.text_secondary),
+                    );
+                    ui.add_space(6.0);
+                    ui.collapsing("View Backtrace", |ui| {
+                        ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
+                            ui.add(
+                                egui::TextEdit::multiline(&mut report.backtrace.clone())
+                                    .font(FontId::monospace(10.5))
+                                    .desired_width(f32::INFINITY)
+                                    .interactive(false),
+                            );
+                        });
+                    });
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui_theme::pill_button(
+                            ui,
+                            None,
+                            "Report on GitHub",
+                            28.0,
+                            t.brand,
+                            t.brand_dark,
+                            Color32::WHITE,
+                            Stroke::NONE,
+                            6,
+                        )
+                        .clicked()
+                        {
+                            let url = crash_report::github_issue_url(report);
+                            #[cfg(target_os = "macos")]
+                            let _ = std::process::Command::new("open").arg(&url).spawn();
+                            #[cfg(target_os = "linux")]
+                            let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+                            self.set_status("Opened GitHub crash report");
+                            dismiss = true;
+                        }
+                        if ui.button("Copy Report").clicked() {
+                            ctx.copy_text(report.to_markdown());
+                            self.set_status("Crash report copied to clipboard");
+                        }
+                        if ui.button("Dismiss").clicked() {
+                            dismiss = true;
+                        }
+                    });
+                });
+            if dismiss {
+                crash_report::mark_reviewed(crash_path);
+                self.pending_crash = None;
+            }
         }
     }
 }

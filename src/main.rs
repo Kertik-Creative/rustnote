@@ -22,6 +22,12 @@ fn load_app_icon() -> Option<egui::IconData> {
 }
 
 fn main() -> eframe::Result<()> {
+    rustnote::crash_report::install_panic_hook(
+        "rustnote",
+        "RustNote",
+        env!("CARGO_PKG_VERSION"),
+        "Kertik-Creative/rustnote",
+    );
     let smoke_exit_ms = parse_smoke_exit_ms();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("RustNote")

@@ -140,3 +140,33 @@ fn test_corrupt_one_and_docx_return_warnings() {
     assert!(report.warnings.len() >= 2);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_crash_report_write_scan_and_redact() {
+    use rustnote::crash_report::{self, CrashReport};
+    let dir = temp_dir("crash_reports");
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/Users/example".to_string());
+    let rep = CrashReport {
+        app_id: "rustnote".to_string(),
+        app_name: "RustNote".to_string(),
+        version: "0.1.3".to_string(),
+        repo: "Kertik-Creative/rustnote".to_string(),
+        timestamp: "2026-12-21T09:00:00Z".to_string(),
+        os: "macos".to_string(),
+        arch: "x86_64".to_string(),
+        thread: "main".to_string(),
+        message: crash_report::redact_home(&format!("boom at {home}/notes/test.one")),
+        location: "src/transfer.rs:42:1".to_string(),
+        backtrace: "frame 0".to_string(),
+        reviewed: false,
+    };
+    assert!(!rep.message.contains(&home));
+    let written = crash_report::write_report_to_dir(&dir, &rep).unwrap();
+    let (found_path, found) = crash_report::latest_unreviewed_in_dir(&dir, "rustnote").unwrap();
+    assert_eq!(found_path, written);
+    assert_eq!(found.version, "0.1.3");
+    assert!(crash_report::github_issue_url(&found).starts_with("https://github.com/Kertik-Creative/rustnote/issues/new?"));
+    crash_report::mark_reviewed(&found_path);
+    assert!(crash_report::latest_unreviewed_in_dir(&dir, "rustnote").is_none());
+    let _ = fs::remove_dir_all(&dir);
+}

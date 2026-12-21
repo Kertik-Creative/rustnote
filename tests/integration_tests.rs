@@ -1,0 +1,98 @@
+use rustnote::model::{BlockKind, Workspace};
+use rustnote::storage;
+use rustnote::touchbar::TouchBarAction;
+use rustnote::transfer;
+use std::fs;
+use std::path::PathBuf;
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rustnote_test_{name}_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn test_onenote_html_transfer() {
+    let html = r#"<!DOCTYPE html><html><head><title>Sprint Plan</title>
+    <style>body { color: red; }</style><script>alert(1)</script></head>
+    <body><h1>Sprint Goals</h1><p>Ship RustNote &amp; Touch Bar.</p>
+    <ul><li>☐ Add ink tool</li><li>☑ Build parser</li></ul>
+    <table><tr><th>Area</th><th>Owner</th></tr><tr><td>UI</td><td>Patrik</td></tr></table>
+    </body></html>"#;
+
+    let page = transfer::parse_onenote_html(html, "Fallback", "test.html", "OneNote HTML");
+    assert_eq!(page.title, "Sprint Plan");
+    assert!(page.blocks.iter().any(|b| matches!(&b.kind, BlockKind::Text { text, .. } if text.contains("Ship RustNote & Touch Bar."))));
+    assert!(page.blocks.iter().any(|b| matches!(&b.kind, BlockKind::Todo { items } if items.len() == 2 && !items[0].done && items[1].done)));
+    assert!(page.blocks.iter().any(|b| matches!(&b.kind, BlockKind::Table { headers, rows } if headers.len() == 2 && rows.len() == 1)));
+}
+
+#[test]
+fn test_onenote_mht_extraction() {
+    let mht = "MIME-Version: 1.0\r\nContent-Type: text/html\r\n\r\n<html><head><title>MHT Note</title></head><body><p>Hello=20World=3D!</p></body></html>";
+    let html = transfer::extract_html_from_mht(mht);
+    let page = transfer::parse_onenote_html(&html, "Fallback", "note.mht", "OneNote MHT");
+    assert_eq!(page.title, "MHT Note");
+    assert!(page.blocks.iter().any(|b| matches!(&b.kind, BlockKind::Text { text, .. } if text.contains("Hello World=!"))));
+}
+
+#[test]
+fn test_one_binary_utf16le_extraction() {
+    let mut bytes = vec![
+        0xE4, 0x52, 0x5C, 0x7B, 0x8C, 0xD8, 0xA7, 0x4D,
+        0xAE, 0xB1, 0x53, 0x78, 0xD0, 0x29, 0x96, 0xD3,
+        0x00, 0x00,
+    ];
+    for ch in "Hello from OneNote binary section".encode_utf16() {
+        bytes.extend_from_slice(&ch.to_le_bytes());
+    }
+    bytes.extend_from_slice(&[0x00, 0x00]);
+    let (page, warnings) = transfer::parse_one_binary(&bytes, "Fallback", "notes.one").unwrap();
+    assert!(!warnings.is_empty());
+    assert!(page.title.contains("Hello from OneNote"));
+}
+
+#[test]
+fn test_folder_import_and_storage_roundtrip() {
+    let dir = temp_dir("folder");
+    let sec_dir = dir.join("Architecture");
+    fs::create_dir_all(&sec_dir).unwrap();
+    fs::write(sec_dir.join("design.md"), "# Design\n\n- [ ] Draw diagram\n- Point A\n").unwrap();
+    fs::write(sec_dir.join("raw.txt"), "Plain text note").unwrap();
+    fs::write(sec_dir.join("ignore.bin"), [1, 2, 3]).unwrap();
+
+    let (nb, report) = transfer::import_path(&dir, Some("My OneNote")).unwrap();
+    assert_eq!(nb.name, "My OneNote");
+    assert_eq!(report.sections_created, 1);
+    assert_eq!(report.pages_imported, 2);
+    assert_eq!(report.skipped_files.len(), 1);
+
+    let data_dir = temp_dir("storage");
+    let mut ws = Workspace::new_starter();
+    ws.notebooks.push(nb);
+    storage::save_workspace(&data_dir, &ws).unwrap();
+    let loaded = storage::load_workspace(&data_dir);
+    assert_eq!(loaded.notebooks.len(), 2);
+
+    let export_dir = temp_dir("export");
+    let exported = storage::export_workspace_markdown(&loaded, &export_dir).unwrap();
+    assert!(exported >= 5);
+
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&data_dir);
+    let _ = fs::remove_dir_all(&export_dir);
+}
+
+#[test]
+fn test_demo_sample_and_touchbar_ids() {
+    let (nb, report) = transfer::import_demo_sample();
+    assert_eq!(nb.sections.len(), 2);
+    assert_eq!(report.pages_imported, 2);
+
+    for id in 1..=15 {
+        let act = TouchBarAction::from_id(id).expect("valid action id");
+        assert_eq!(act.to_id(), id);
+    }
+    assert!(TouchBarAction::from_id(999).is_none());
+}

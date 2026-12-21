@@ -1,0 +1,30 @@
+[package]
+name = "rustnote"
+version = "0.1.0"
+edition = "2021"
+description = "OneNote-style note-taking app in Rust with built-in OneNote transfer tool and macOS Touch Bar support"
+authors = ["KertikAntigravity"]
+
+[lib]
+name = "rustnote"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rustnote"
+path = "src/main.rs"
+
+[[bin]]
+name = "rustnote-transfer"
+path = "src/bin/rustnote-transfer.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+rfd = "0.15"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"
